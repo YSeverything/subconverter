@@ -36,3 +36,33 @@ jobs:
           tags: |
             ghcr.io/yseverything/subconverter:latest
             ghcr.io/yseverything/subconverter:tuic-fix
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run image and test TUIC %3A link
+        run: |
+          set -e
+          docker pull ghcr.io/yseverything/subconverter:latest
+          docker run -d --network host --name subconverter ghcr.io/yseverything/subconverter:latest
+          sleep 3
+          curl -sS http://127.0.0.1:25500/version; echo
+
+          mkdir -p /tmp/subtest && cd /tmp/subtest
+          printf '%s\n' 'tuic://a1795490-ce00-4f0a-846e-e6c21e4015c7%3Aadmin@31.14.140.157:20728?sni=www.bing.com&alpn=h3&congestion_control=bbr#Zampto_IT' > sub.txt
+          (python3 -m http.server 18080 >/dev/null 2>&1 &)
+          sleep 1
+          curl -sS "http://127.0.0.1:25500/sub?target=clash&url=http%3A%2F%2F127.0.0.1%3A18080%2Fsub.txt" -o out.yaml
+
+          echo "----- generated proxy entry -----"
+          grep -n -A16 "Zampto_IT" out.yaml || true
+          echo "--------------------------------"
+
+          grep -q "uuid: a1795490-ce00-4f0a-846e-e6c21e4015c7" out.yaml
+          grep -q "password: admin" out.yaml
+          grep -q "server: 31.14.140.157" out.yaml
+          grep -q "port: 20728" out.yaml
+          echo "OK: TUIC %3A link parsed correctly"
+
+          docker logs subconverter | tail -n 20
