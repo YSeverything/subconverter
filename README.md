@@ -1,142 +1,60 @@
-# subconverter
+# subconverter-tuic-fix
 
-Utility to convert between various proxy subscription formats.
+基于 [`asdlokj1qpi233/subconverter`](https://github.com/asdlokj1qpi233/subconverter)（`asdlokj1qpi23/subconverter` 镜像的源码）构建的自用镜像，修复 TUIC 分享链接 `%3A` 解析问题。
 
-original git: https://github.com/asdlokj1qpi23/subconverter
+## 修复内容
 
-[![Build Status](https://github.com/asdlokj1qpi233/subconverter/actions/workflows/docker.yml/badge.svg)](https://github.com/asdlokj1qpi233/subconverter/actions)
-[![GitHub tag (latest SemVer)](https://img.shields.io/github/tag/asdlokj1qpi233/subconverter.svg)](https://github.com/asdlokj1qpi23/subconverter/tags)
-[![GitHub release](https://img.shields.io/github/release/asdlokj1qpi233/subconverter.svg)](https://github.com/asdlokj1qpi233/subconverter/releases)
-[![GitHub license](https://img.shields.io/github/license/asdlokj1qpi233/subconverter.svg)](https://github.com/tindy2013/subconverter/blob/master/LICENSE)
+`src/parser/subparser.cpp` 的 `explodeTuic()` 原来先按字面 `:` 拆 `uuid:password`，再处理 `%XX` 解码。某些面板生成 TUIC v5 链接时会把分隔冒号编码成 `%3A`：
 
-[Docker README](https://github.com/asdlokj1qpi23/subconverter/blob/master/README-docker.md)
-
-[中文文档](https://github.com/asdlokj1qpi23/subconverter/blob/master/README-cn.md)
-
-- [subconverter](#subconverter)
-  - [Docker](#docker)
-  - [Supported Types](#supported-types)
-  - [Quick Usage](#quick-usage)
-    - [Access Interface](#access-interface)
-    - [Description](#description)
-  - [Advanced Usage](#advanced-usage)
-  - [Auto Upload](#auto-upload)
-  
-## Docker
-
-For running this docker, simply use the following commands:
-```bash
-# run the container detached, forward internal port 25500 to host port 25500
-docker run -d --restart=always -p 25500:25500 asdlokj1qpi23/subconverter:latest
-# then check its status
-curl http://localhost:25500/version
-# if you see `subconverter vx.x.x backend` then the container is up and running
 ```
-Or run in docker-compose:
+tuic://uuid%3Apassword@host:port?...
+```
+
+导致 uuid/password/server/port 全部解析错位，输出的 Clash 节点 password 为空，mihomo 报：
+
+```
+tuic: either 'token' or both 'uuid' and 'password' must be set
+dropped quarantined members: ...
+```
+
+补丁会在 userinfo 没有字面 `:` 时把第一个 `%3A`/`%3a` 还原成 `:`，并在拆分后对 password 做 URL 解码。
+
+## 镜像
+
+GitHub Actions 自动构建并推送到 GHCR：
+
+```
+ghcr.io/yseverything/subconverter:latest
+ghcr.io/yseverything/subconverter:tuic-fix
+```
+
+支持 `linux/amd64`。
+
+## 使用
+
+把原来 compose / 运行命令里的镜像替换掉即可：
+
 ```yaml
----
-version: '3'
 services:
   subconverter:
-    image: asdlokj1qpi23/subconverter:latest
+    image: ghcr.io/yseverything/subconverter:latest
     container_name: subconverter
     ports:
-      - "15051:25500"
+      - "25500:25500"
     restart: always
 ```
-## Supported Types
 
-| Type                              | As Source | As Target    | Target Name    |
-|-----------------------------------|:---------:| :----------: |----------------|
-| Clash                             |     ✓     |      ✓       | clash          |
-| ClashR                            |     ✓     |      ✓       | clashr         |
-| Quantumult                        |     ✓     |      ✓       | quan           |
-| Quantumult X                      |     ✓     |      ✓       | quanx          |
-| Loon                              |     ✓     |      ✓       | loon           |
-| SS (SIP002)                       |     ✓     |      ✓       | ss             |
-| SS Android                        |     ✓     |      ✓       | sssub          |
-| SSD                               |     ✓     |      ✓       | ssd            |
-| SSR                               |     ✓     |      ✓       | ssr            |
-| Surfboard                         |     ✓     |      ✓       | surfboard      |
-| Surge 2                           |     ✓     |      ✓       | surge&ver=2    |
-| Surge 3                           |     ✓     |      ✓       | surge&ver=3    |
-| Surge 4                           |     ✓     |      ✓       | surge&ver=4    |
-| Surge 5                           |     ✓     |      ✓       | surge&ver=5    |
-| V2Ray                             |     ✓     |      ✓       | v2ray          |
-| Telegram-liked HTTP/Socks 5 links |     ✓     |      ×       | Only as source |
-| Singbox                           |     ✓      |      ✓       | singbox        |
-
-Notice:
-
-1. Shadowrocket users should use `ss`, `ssr` or `v2ray` as target.
-
-2. You can add `&remark=` to Telegram-liked HTTP/Socks 5 links to set a remark for this node. For example:
-
-   - tg://http?server=1.2.3.4&port=233&user=user&pass=pass&remark=Example
-
-   - https://t.me/http?server=1.2.3.4&port=233&user=user&pass=pass&remark=Example
-
-
----
-
-## Quick Usage
-
-> Using default groups and rulesets configuration directly, without changing any settings
-
-### Access Interface
-
-```txt
-http://127.0.0.1:25500/sub?target=%TARGET%&url=%URL%&config=%CONFIG%
+```bash
+docker pull ghcr.io/yseverything/subconverter:latest
 ```
 
-### Description
+如果包是私有的，先登录：
 
-| Argument | Required | Example | Description |
-| -------- | :------: | :------ | ----------- |
-| target   | Yes      | clash   | Target subscription type. Acquire from Target Name in [Supported Types](#supported-types). |
-| url      | Yes      | https%3A%2F%2Fwww.xxx.com | Subscription to convert. Supports URLs and file paths. Process with [URLEncode](https://www.urlencoder.org/) first. |
-| config   | No       | https%3A%2F%2Fwww.xxx.com | External configuration file path. Supports URLs and file paths. Process with [URLEncode](https://www.urlencoder.org/) first. More examples can be found in [this](https://github.com/lzdnico/subconverteriniexample) repository. |
-
-If you need to merge two or more subscription, you should join them with '|' before the URLEncode process.
-
-Example:
-
-```txt
-You have 2 subscriptions and you want to merge them and generate a Clash subscription:
-1. https://dler.cloud/subscribe/ABCDE?clash=vmess
-2. https://rich.cloud/subscribe/ABCDE?clash=vmess
-
-First use '|' to separate 2 subscriptions:
-https://dler.cloud/subscribe/ABCDE?clash=vmess|https://rich.cloud/subscribe/ABCDE?clash=vmess
-
-Then process it with URLEncode to get %URL%:
-https%3A%2F%2Fdler.cloud%2Fsubscribe%2FABCDE%3Fclash%3Dvmess%7Chttps%3A%2F%2Frich.cloud%2Fsubscribe%2FABCDE%3Fclash%3Dvmess
-
-Then fill %TARGET% and %URL% in Access Interface with actual values:
-http://127.0.0.1:25500/sub?target=clash&url=https%3A%2F%2Fdler.cloud%2Fsubscribe%2FABCDE%3Fclash%3Dvmess%7Chttps%3A%2F%2Frich.cloud%2Fsubscribe%2FABCDE%3Fclash%3Dvmess
-
-Finally subscribe this link in Clash and you are done!
+```bash
+docker login ghcr.io -u YSeverything
 ```
 
----
+## 说明
 
-## Advanced Usage
-
-Please refer to [中文文档](https://github.com/asdlokj1qpi23/subconverter/blob/master/README-cn.md#%E8%BF%9B%E9%98%B6%E7%94%A8%E6%B3%95).
-
-## Auto Upload
-
-> Upload Gist automatically
-
-Add a [Personal Access Token](https://github.com/settings/tokens/new) into [gistconf.ini](./gistconf.ini) in the root directory, then add `&upload=true` to the local subscription link, then when you access this link, the program will automatically update the content to Gist repository.
-
-Example:
-
-```ini
-[common]
-;uncomment the following line and enter your token to enable upload function
-token = xxxxxxxxxxxxxxxxxxxxxxxx(Your Personal Access Token)
-```
-## Thanks
-[tindy2013](https://github.com/tindy2013)
-[https://github.com/tindy2013/subconverter](https://github.com/tindy2013/subconverter)
+- 构建时固定了上游 commit（见 `Dockerfile` 的 `UPSTREAM_COMMIT`），上游更新后可改这个值重新构建。
+- 补丁脚本 `tuic-fix.py` 可单独运行验证：`python3 tuic-fix.py src/parser/subparser.cpp`。
