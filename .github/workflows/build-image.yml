@@ -40,23 +40,27 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Debug TUIC %3A link conversion
+      - name: Run image and test TUIC %3A link
         run: |
+          set -e
           docker pull ghcr.io/yseverything/subconverter:latest
           docker run -d --network host --name subconverter ghcr.io/yseverything/subconverter:latest
           sleep 3
           curl -sS http://127.0.0.1:25500/version; echo
 
           mkdir -p /tmp/subtest && cd /tmp/subtest
-          printf '%s\n' 'tuic://a1795490-ce00-4f0a-846e-e6c21e4015c7%3Aadmin@31.14.140.157:20728?sni=www.bing.com&alpn=h3&congestion_control=bbr#Zampto_IT' > sub.txt
+          printf '%s' 'tuic://a1795490-ce00-4f0a-846e-e6c21e4015c7%3Aadmin@31.14.140.157:20728?sni=www.bing.com&alpn=h3&congestion_control=bbr#Zampto_IT' | base64 -w0 > sub.txt
           nohup python3 -m http.server 18080 >/tmp/subtest/http.log 2>&1 &
           sleep 1
-          echo "--- local sub.txt ---"
-          curl -sS http://127.0.0.1:18080/sub.txt; echo
 
-          echo "--- subconverter response ---"
-          curl -sS -w "\nHTTP_CODE=%{http_code}\n" "http://127.0.0.1:25500/sub?target=clash&url=http%3A%2F%2F127.0.0.1%3A18080%2Fsub.txt" -o out.yaml || true
-          echo "--- out.yaml (first 4000 chars) ---"
-          head -c 4000 out.yaml; echo
-          echo "--- container logs ---"
-          docker logs subconverter | tail -n 30
+          curl -sS "http://127.0.0.1:25500/sub?target=clash&url=http%3A%2F%2F127.0.0.1%3A18080%2Fsub.txt" -o out.yaml
+
+          echo "----- generated proxy entry -----"
+          grep -n -A16 "Zampto_IT" out.yaml || true
+          echo "--------------------------------"
+
+          grep -q "uuid: a1795490-ce00-4f0a-846e-e6c21e4015c7" out.yaml
+          grep -q "password: admin" out.yaml
+          grep -q "server: 31.14.140.157" out.yaml
+          grep -q "port: 20728" out.yaml
+          echo "OK: TUIC %3A link parsed correctly"
