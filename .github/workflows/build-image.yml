@@ -38,6 +38,7 @@ jobs:
             ghcr.io/yseverything/subconverter:tuic-fix
 
   test:
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - name: Run image and test TUIC %3A link
